@@ -2,21 +2,49 @@ import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
+// 🔹 Tipe history interview
+interface HistoryItem {
+  question: string;
+  answer: string;
+}
+
+// 🔹 Tipe request body
+interface RequestBody {
+  role: string;
+  nama: string;
+  pengalaman: string;
+  skill: string;
+  history?: HistoryItem[];
+  answer?: string;
+}
+
+// 🔹 Tipe output item dari Replicate
+interface ReplicateOutputItem {
+  content?: { text?: string }[];
+  text?: string;
+}
+
+// 🔹 Tipe response dari Replicate
+interface PredictionResponse {
+  status: "succeeded" | "failed" | "canceled" | string;
+  output?: string | ReplicateOutputItem[] | ReplicateOutputItem;
+  urls?: { get: string };
+}
+
 export async function POST(req: Request) {
   try {
-    const { role, nama, pengalaman, skill, history, answer } = await req.json();
+    const body: RequestBody = await req.json();
+    const { role, nama, pengalaman, skill, history, answer } = body;
 
-    // 🔹 Inisialisasi history jika belum ada
-    const currentHistory = history || [];
+    const currentHistory: HistoryItem[] = history ?? [];
 
-    // 🔹 Tambahkan jawaban terakhir jika ada
     if (answer && currentHistory.length > 0) {
       currentHistory[currentHistory.length - 1].answer = answer;
     }
 
-    const MAX_QUESTIONS = 10; // Bisa ubah ke 15 jika ingin lebih panjang
+    const MAX_QUESTIONS = 10;
 
-    // 🔹 Jika sudah mencapai jumlah pertanyaan maksimum, buat summary
+    // 🔹 Generate summary jika sudah mencapai jumlah pertanyaan maksimum
     if (currentHistory.length >= MAX_QUESTIONS) {
       const prompt = `
 Kamu adalah seorang HR profesional.
@@ -26,7 +54,7 @@ Role: ${role}
 
 Riwayat interview:
 ${currentHistory
-  .map((h: any, i: number) => `Q${i + 1}: ${h.question}\nA${i + 1}: ${h.answer}`)
+  .map((h, i) => `Q${i + 1}: ${h.question}\nA${i + 1}: ${h.answer}`)
   .join("\n")}
 
 Buat hasil analisis:
@@ -49,7 +77,7 @@ Tuliskan dalam bahasa Indonesia, jelas dan ringkas.
         }
       );
 
-      let prediction = await initRes.json();
+      let prediction: PredictionResponse = (await initRes.json()) as PredictionResponse;
       let maxTries = 15;
 
       while (
@@ -59,24 +87,25 @@ Tuliskan dalam bahasa Indonesia, jelas dan ringkas.
         maxTries > 0
       ) {
         await new Promise((r) => setTimeout(r, 2000));
-        const pollRes = await fetch(prediction.urls.get, {
+        const pollRes = await fetch(prediction.urls!.get, {
           headers: { Authorization: `Token ${process.env.REPLICATE_API_TOKEN}` },
         });
-        prediction = await pollRes.json();
+        prediction = (await pollRes.json()) as PredictionResponse;
         maxTries--;
       }
 
       let summary = "Tidak dapat membuat ringkasan.";
       if (prediction.status === "succeeded" && prediction.output) {
         if (typeof prediction.output === "string") summary = prediction.output.trim();
-        else if (Array.isArray(prediction.output))
+        else if (Array.isArray(prediction.output)) {
           summary = prediction.output
-            .map((o: any) => (typeof o === "string" ? o : o?.content?.[0]?.text || ""))
+            .map((o) => (typeof o === "string" ? o : o?.content?.[0]?.text ?? o.text ?? ""))
             .filter(Boolean)
             .join("\n")
             .trim();
-        else if (typeof prediction.output === "object" && prediction.output.text)
-          summary = prediction.output.text.trim();
+        } else if ("text" in prediction.output) {
+          summary = prediction.output.text?.trim() ?? summary;
+        }
       }
 
       return NextResponse.json({ summary, done: true, history: currentHistory });
@@ -95,7 +124,7 @@ Pertanyaan: Bisa ceritakan pengalaman paling relevan kamu?`;
       return NextResponse.json({ question, history: currentHistory, done: false });
     }
 
-    // 🔹 Prompt untuk pertanyaan berikutnya
+    // 🔹 Prompt pertanyaan berikutnya
     const promptNext = `
 Kamu adalah seorang interviewer profesional.
 Tugasmu hanya membuat pertanyaan interview singkat, satu per satu.
@@ -104,7 +133,7 @@ Tugasmu hanya membuat pertanyaan interview singkat, satu per satu.
 Role: ${role}
 
 Riwayat percakapan:
-${currentHistory.map((h: any, i: number) => `Q${i + 1}: ${h.question}\nA${i + 1}: ${h.answer}`).join("\n")}
+${currentHistory.map((h, i) => `Q${i + 1}: ${h.question}\nA${i + 1}: ${h.answer}`).join("\n")}
 
 Jawaban terakhir kandidat: ${answer}
 
@@ -125,7 +154,7 @@ Tanyakan pertanyaan interview selanjutnya dalam **bahasa Indonesia**.
 
     if (!initResNext.ok) throw new Error("Replicate init error");
 
-    let predictionNext = await initResNext.json();
+    let predictionNext: PredictionResponse = (await initResNext.json()) as PredictionResponse;
     let maxTriesNext = 15;
 
     while (
@@ -135,23 +164,25 @@ Tanyakan pertanyaan interview selanjutnya dalam **bahasa Indonesia**.
       maxTriesNext > 0
     ) {
       await new Promise((r) => setTimeout(r, 2000));
-      const pollRes = await fetch(predictionNext.urls.get, {
+      const pollRes = await fetch(predictionNext.urls!.get, {
         headers: { Authorization: `Token ${process.env.REPLICATE_API_TOKEN}` },
       });
-      predictionNext = await pollRes.json();
+      predictionNext = (await pollRes.json()) as PredictionResponse;
       maxTriesNext--;
     }
 
     if (predictionNext.status === "succeeded" && predictionNext.output) {
-      if (typeof predictionNext.output === "string") question = predictionNext.output.trim();
-      else if (Array.isArray(predictionNext.output))
-        question = predictionNext.output
-          .map((o: any) => (typeof o === "string" ? o : o?.content?.[0]?.text || ""))
+      const outputNext = predictionNext.output;
+      if (typeof outputNext === "string") question = outputNext.trim();
+      else if (Array.isArray(outputNext)) {
+        question = outputNext
+          .map((o) => (typeof o === "string" ? o : o?.content?.[0]?.text ?? o.text ?? ""))
           .filter(Boolean)
           .join("\n")
           .trim();
-      else if (typeof predictionNext.output === "object" && predictionNext.output.text)
-        question = predictionNext.output.text.trim();
+      } else if ("text" in outputNext) {
+        question = outputNext.text?.trim() ?? question;
+      }
     }
 
     if (!question) question = "Apa motivasi utama kamu melamar posisi ini?";
@@ -159,7 +190,7 @@ Tanyakan pertanyaan interview selanjutnya dalam **bahasa Indonesia**.
     currentHistory.push({ question, answer: "" });
 
     return NextResponse.json({ question, history: currentHistory, done: false });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Interview API error:", err);
     return NextResponse.json({ error: "Terjadi kesalahan pada server." }, { status: 500 });
   }
