@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     const { role, nama, pengalaman, skill, history, answer } = body;
 
     const currentHistory: HistoryItem[] = history ?? [];
-
+    
     if (answer && currentHistory.length > 0) {
       currentHistory[currentHistory.length - 1].answer = answer;
     }
