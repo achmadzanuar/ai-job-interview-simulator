@@ -73,11 +73,14 @@ Tuliskan dalam bahasa Indonesia, jelas dan ringkas.
             Authorization: `Token ${process.env.REPLICATE_API_TOKEN}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ input: { prompt, max_new_tokens: 500, temperature: 0.7 } }),
+          body: JSON.stringify({
+            input: { prompt, max_new_tokens: 500, temperature: 0.7 },
+          }),
         }
       );
 
-      let prediction: PredictionResponse = (await initRes.json()) as PredictionResponse;
+      let prediction: PredictionResponse =
+        (await initRes.json()) as PredictionResponse;
       let maxTries = 15;
 
       while (
@@ -88,7 +91,9 @@ Tuliskan dalam bahasa Indonesia, jelas dan ringkas.
       ) {
         await new Promise((r) => setTimeout(r, 2000));
         const pollRes = await fetch(prediction.urls!.get, {
-          headers: { Authorization: `Token ${process.env.REPLICATE_API_TOKEN}` },
+          headers: {
+            Authorization: `Token ${process.env.REPLICATE_API_TOKEN}`,
+          },
         });
         prediction = (await pollRes.json()) as PredictionResponse;
         maxTries--;
@@ -99,16 +104,27 @@ Tuliskan dalam bahasa Indonesia, jelas dan ringkas.
         if (typeof prediction.output === "string") summary = prediction.output.trim();
         else if (Array.isArray(prediction.output)) {
           summary = prediction.output
-            .map((o) => (typeof o === "string" ? o : o?.content?.[0]?.text ?? o.text ?? ""))
+            .map((o) =>
+              typeof o === "string"
+                ? o
+                : o?.content?.[0]?.text ?? o.text ?? ""
+            )
             .filter(Boolean)
             .join("\n")
             .trim();
-        } else if ("text" in prediction.output) {
+        } else if (
+          typeof prediction.output === "object" &&
+          "text" in prediction.output
+        ) {
           summary = prediction.output.text?.trim() ?? summary;
         }
       }
 
-      return NextResponse.json({ summary, done: true, history: currentHistory });
+      return NextResponse.json({
+        summary,
+        done: true,
+        history: currentHistory,
+      });
     }
 
     // 🔹 Pertanyaan pertama
@@ -121,7 +137,11 @@ Tuliskan dalam bahasa Indonesia, jelas dan ringkas.
 
 Pertanyaan: Bisa ceritakan pengalaman paling relevan kamu?`;
       currentHistory.push({ question, answer: "" });
-      return NextResponse.json({ question, history: currentHistory, done: false });
+      return NextResponse.json({
+        question,
+        history: currentHistory,
+        done: false,
+      });
     }
 
     // 🔹 Prompt pertanyaan berikutnya
@@ -133,7 +153,9 @@ Tugasmu hanya membuat pertanyaan interview singkat, satu per satu.
 Role: ${role}
 
 Riwayat percakapan:
-${currentHistory.map((h, i) => `Q${i + 1}: ${h.question}\nA${i + 1}: ${h.answer}`).join("\n")}
+${currentHistory
+  .map((h, i) => `Q${i + 1}: ${h.question}\nA${i + 1}: ${h.answer}`)
+  .join("\n")}
 
 Jawaban terakhir kandidat: ${answer}
 
@@ -148,13 +170,16 @@ Tanyakan pertanyaan interview selanjutnya dalam **bahasa Indonesia**.
           Authorization: `Token ${process.env.REPLICATE_API_TOKEN}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ input: { prompt: promptNext, max_new_tokens: 200, temperature: 0.7 } }),
+        body: JSON.stringify({
+          input: { prompt: promptNext, max_new_tokens: 200, temperature: 0.7 },
+        }),
       }
     );
 
     if (!initResNext.ok) throw new Error("Replicate init error");
 
-    let predictionNext: PredictionResponse = (await initResNext.json()) as PredictionResponse;
+    let predictionNext: PredictionResponse =
+      (await initResNext.json()) as PredictionResponse;
     let maxTriesNext = 15;
 
     while (
@@ -176,22 +201,37 @@ Tanyakan pertanyaan interview selanjutnya dalam **bahasa Indonesia**.
       if (typeof outputNext === "string") question = outputNext.trim();
       else if (Array.isArray(outputNext)) {
         question = outputNext
-          .map((o) => (typeof o === "string" ? o : o?.content?.[0]?.text ?? o.text ?? ""))
+          .map((o) =>
+            typeof o === "string"
+              ? o
+              : o?.content?.[0]?.text ?? o.text ?? ""
+          )
           .filter(Boolean)
           .join("\n")
           .trim();
-      } else if ("text" in outputNext) {
+      } else if (
+        typeof outputNext === "object" &&
+        "text" in outputNext
+      ) {
         question = outputNext.text?.trim() ?? question;
       }
     }
 
-    if (!question) question = "Apa motivasi utama kamu melamar posisi ini?";
+    if (!question)
+      question = "Apa motivasi utama kamu melamar posisi ini?";
 
     currentHistory.push({ question, answer: "" });
 
-    return NextResponse.json({ question, history: currentHistory, done: false });
+    return NextResponse.json({
+      question,
+      history: currentHistory,
+      done: false,
+    });
   } catch (err: unknown) {
     console.error("Interview API error:", err);
-    return NextResponse.json({ error: "Terjadi kesalahan pada server." }, { status: 500 });
+    return NextResponse.json(
+      { error: "Terjadi kesalahan pada server." },
+      { status: 500 }
+    );
   }
 }
